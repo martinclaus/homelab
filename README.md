@@ -1,2 +1,146 @@
 # homelab
-My Homelab setup
+
+Fedora CoreOS homelab configuration for the `ybox` server. It provisions
+admin and rootless-container users, Cockpit, Podman, persistent storage
+directories, a firewall, and container workloads for Traefik, Nextcloud,
+and Jellyfin.
+
+## Workloads
+
+### Traefik
+
+Traefik is the reverse proxy for the published services. It listens on ports
+8080/8443, redirects HTTP to HTTPS, loads routes from
+`apps/traefik/dynamic.yml`, and obtains certificates with ACME TLS challenge.
+`setup.sh` substitutes the domain and ACME email into the configuration.
+The public domain names must resolve to the server, and public TCP port 443
+must reach Traefik on port 8443 for the TLS challenge.
+
+### Nextcloud
+
+Nextcloud is configured behind Traefik as the primary web service. Its
+Quadlet units also define MariaDB, Redis, and a background cron container.
+`setup.sh` creates their persistent directories and Podman secrets. Do not
+commit passwords or secret values to this repository.
+
+### Jellyfin
+
+Jellyfin is intended to be served behind Traefik on the `music` subdomain.
+The corresponding container data, cache, and media directories are created
+by `setup.sh` on the `containers` user's home directory.
+
+## Prerequisites
+
+- Fedora CoreOS Live ISO
+- Podman on the workstation used to generate the Ignition file
+- `envsubst` on both the workstation and the server
+- A local TCP port that can serve the generated `ybox.ign`
+- SSH private keys matching the public keys configured for each user
+- DNS and network forwarding for the configured domains and Traefik ports
+
+Before generating the configuration, verify the SSH public keys in `ybox.bu`
+match the private keys you intend to use. Replace the public keys if needed.
+
+## Deploy ybox
+
+1. Generate password hashes.
+
+   Run the command for each account and enter the desired password when
+   prompted:
+
+   ```bash
+   ADMIN_PASSWORD_HASH="$(podman run --rm -it quay.io/coreos/mkpasswd --method=yescrypt)"
+   CONTAINERS_PASSWORD_HASH="$(podman run --rm -it quay.io/coreos/mkpasswd --method=yescrypt)"
+
+   export ADMIN_PASSWORD_HASH CONTAINERS_PASSWORD_HASH
+   ```
+
+   Keep these shell variables and the generated Ignition file private: password
+   hashes are sensitive.
+
+2. Generate the Ignition file.
+
+   `envsubst` requires the password variables exported in the previous step:
+
+   ```bash
+   envsubst '${ADMIN_PASSWORD_HASH} ${CONTAINERS_PASSWORD_HASH}' \
+     < ybox.bu \
+     | podman run --rm -i quay.io/coreos/butane:release --pretty --strict \
+     > ybox.ign
+   ```
+
+   Verify the output before using it:
+
+   ```bash
+   podman run --rm -i quay.io/coreos/ignition-validate:release < ybox.ign
+   ```
+
+3. Serve the Ignition file from a workstation on the same network.
+
+   ```bash
+   python3 -m http.server 8000 --bind 0.0.0.0
+   ```
+
+   Stop the HTTP server after installation. `--insecure-ignition` should only
+   be used on a trusted, isolated network.
+
+4. Boot the target with the Fedora CoreOS Live ISO and install it.
+
+   Replace `/dev/nvme0n1` with the target's destination disk and
+   `<workstation-ip>` with the workstation IP address:
+
+   ```bash
+   sudo coreos-installer install /dev/nvme0n1 \
+     --ignition-url http://<workstation-ip>:8000/ybox.ign \
+     --insecure-ignition
+   ```
+
+   Reboot after installation. The system creates the `martin` and
+   `containers` accounts, enables Cockpit and `nftables`, and configures
+   rootless Podman socket access.
+
+## Initialize rootless workloads
+
+Log in as `containers`, clone this repository under its home directory, then
+run:
+
+```bash
+chmod +x setup.sh
+FQDN=ybox.example.com ACME_EMAIL=admin@example.com ./setup.sh
+```
+
+`setup.sh` creates the persistent directory structure and Podman secrets for
+Nextcloud and Redis. It prompts for `NC_DB_ROOT_PASSWORD`, `NC_DB_PASSWORD`,
+and `NC_REDIS_PASSWORD`; alternatively, set those variables before running it.
+Press Enter at a password prompt to generate a random value. Existing secrets
+are kept and are not overwritten. Podman secret values are not written to the
+repository by the script.
+
+The Quadlets configure the Nextcloud pod, Jellyfin, and Traefik to start with
+the user session. The `containers` user's linger configuration allows these
+services to start at boot without a login. Check their status with:
+
+```bash
+systemctl --user status nextcloud-pod.service nextcloud-db.service \
+  nextcloud-redis.service nextcloud.service nextcloud-cron.service \
+  jellyfin.service traefik.service
+```
+
+## Ports and access
+
+The configured firewall accepts:
+
+| Port | Purpose |
+| --- | --- |
+| 22 | SSH |
+| 8080 | Traefik HTTP (redirected to HTTPS) |
+| 8443 | Traefik HTTPS |
+| 9090 | Cockpit |
+
+The firewall is installed in `/etc/sysconfig/nftables.conf` and permits
+forwarded traffic. Other incoming ports are dropped.
+
+For standard public URLs without port numbers, forward public TCP ports 80
+and 443 to the server's ports 8080 and 8443 respectively. Port 443 forwarding
+is also required for the configured ACME TLS challenge. Without forwarding,
+direct HTTPS access uses `:8443`.

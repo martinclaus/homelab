@@ -1,0 +1,32 @@
+[Unit]
+Description=Nextcloud Application
+Requires=nextcloud-db.service nextcloud-redis.service
+After=nextcloud-db.service nextcloud-redis.service
+
+[Container]
+Image=docker.io/library/nextcloud:apache
+AutoUpdate=registry
+Pod=nextcloud.pod
+
+# Connect via localhost inside the pod
+Environment=MYSQL_HOST=127.0.0.1
+Environment=MYSQL_DATABASE=owncloud
+Environment=MYSQL_USER=owncloud
+Environment=MYSQL_PASSWORD_FILE=/run/secrets/nc_db_pw
+Environment=REDIS_HOST=127.0.0.1
+Environment=REDIS_HOST_PASSWORD_FILE=/run/secrets/nc_redis_pw
+Environment=TRUSTED_PROXIES=172.30.0.0/16
+
+Secret=nc_db_pw
+Secret=nc_redis_pw
+
+Volume=%h/apps/nextcloud/html:/var/www/html:Z
+Volume=%h/apps/nextcloud/data:/var/www/html/data:Z
+
+NoNewPrivileges=true
+DropCapability=ALL
+AddCapability=CHOWN DAC_OVERRIDE FOWNER SETGID SETUID NET_BIND_SERVICE
+
+[Service]
+Restart=always
+TimeoutStartSec=300

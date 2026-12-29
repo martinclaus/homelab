@@ -1,0 +1,165 @@
+variant: fcos
+version: 1.7.0
+
+passwd:
+  users:
+    # 1. Management User (sudo & system Cockpit access)
+    - name: martin
+      groups:
+        - wheel
+        - sudo
+      password_hash: "${ADMIN_PASSWORD_HASH}"
+      ssh_authorized_keys:
+        - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGNruPnjQQnhu9OcBoAhs+yhVsi7Uu33XOLfx0QmItc6 ybox-martin"
+
+    # 2. Dedicated Unprivileged User for Rootless Containers & Container Cockpit UI
+    - name: containers
+      password_hash: "${CONTAINERS_PASSWORD_HASH}"
+      ssh_authorized_keys:
+        - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILqQtFYbjH/3/fDu+FFHgWIMbjK1w8h/y3SWphFn7vhM ybox-containers"
+
+storage:
+  directories:
+    # Parent directories for rootless Quadlets
+    - path: /home/containers/.config
+      user:
+        name: containers
+      group:
+        name: containers
+    - path: /home/containers/.config/containers
+      user:
+        name: containers
+      group:
+        name: containers
+    - path: /home/containers/.config/containers/systemd
+      user:
+        name: containers
+      group:
+        name: containers
+
+    # Parent directories for rootless systemd timers & sockets
+    - path: /home/containers/.config/systemd
+      user:
+        name: containers
+      group:
+        name: containers
+    - path: /home/containers/.config/systemd/user
+      user:
+        name: containers
+      group:
+        name: containers
+    - path: /home/containers/.config/systemd/user/timers.target.wants
+      user:
+        name: containers
+      group:
+        name: containers
+    - path: /home/containers/.config/systemd/user/sockets.target.wants
+      user:
+        name: containers
+      group:
+        name: containers
+
+  links:
+    # Enable automatic updates for containers with AutoUpdate=registry
+    - path: /home/containers/.config/systemd/user/timers.target.wants/podman-auto-update.timer
+      target: /usr/lib/systemd/user/podman-auto-update.timer
+      user:
+        name: containers
+      group:
+        name: containers
+
+    # Enable Podman user socket so cockpit-podman can view containers when logged in as 'containers'
+    - path: /home/containers/.config/systemd/user/sockets.target.wants/podman.socket
+      target: /usr/lib/systemd/user/podman.socket
+      user:
+        name: containers
+      group:
+        name: containers
+
+  files:
+    # Server hostname
+    - path: /etc/hostname
+      mode: 0644
+      contents:
+        inline: ybox
+
+    # Enable linger so 'containers' services start at boot without an active login
+    - path: /var/lib/systemd/linger/containers
+      mode: 0644
+      contents:
+        inline: ""
+
+    # Allow password authentication ONLY for Cockpit's local web login (for martin & containers)
+    - path: /etc/ssh/sshd_config.d/02-cockpit-passwords.conf
+      mode: 0644
+      contents:
+        inline: |
+          Match User martin,containers
+            PasswordAuthentication yes
+
+    # Firewall rules: drop all incoming traffic except SSH (22), 8080, 8443, and Cockpit (9090)
+    - path: /etc/sysconfig/nftables.conf
+      mode: 0600
+      contents:
+        inline: |
+          flush ruleset
+
+          table inet filter {
+            chain input {
+              type filter hook input priority 0; policy drop;
+
+              # Allow loopback traffic
+              iif "lo" accept
+
+              # Allow established and related return traffic
+              ct state established,related accept
+
+              # Drop invalid packets
+              ct state invalid drop
+
+              # Allow ICMP & ICMPv6 (ping, path MTU discovery, IPv6 neighbor discovery)
+              ip protocol icmp accept
+              ip6 nexthdr ipv6-icmp accept
+
+              # Allow SSH (22), 8080, 8443, and Cockpit (9090)
+              tcp dport { 22, 8080, 8443, 9090 } accept
+            }
+
+            chain forward {
+              type filter hook forward priority 0; policy accept;
+            }
+
+            chain output {
+              type filter hook output priority 0; policy accept;
+            }
+          }
+
+systemd:
+  units:
+    # Enable the nftables firewall at boot
+    - name: nftables.service
+      enabled: true
+
+    # Layer Cockpit packages via rpm-ostree on first boot and reboot once
+    - name: install-cockpit.service
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Layer Cockpit with rpm-ostree
+        Wants=network-online.target
+        After=network-online.target
+        ConditionPathExists=!/var/lib/cockpit-installed.stamp
+
+        [Service]
+        Type=oneshot
+        RemainAfterExit=yes
+        ExecStart=/usr/bin/rpm-ostree install --idempotent --allow-inactive cockpit-ws cockpit-system cockpit-ostree cockpit-podman cockpit-storaged cockpit-networkmanager
+        ExecStart=/usr/bin/touch /var/lib/cockpit-installed.stamp
+        ExecStart=/usr/bin/systemctl reboot
+
+        [Install]
+        WantedBy=multi-user.target
+
+    # Enable Cockpit web socket (activates after the reboot above)
+    - name: cockpit.socket
+      enabled: true

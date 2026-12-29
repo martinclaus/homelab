@@ -1,0 +1,33 @@
+global:
+  sendAnonymousUsage: false
+  checkNewVersion: false
+
+log:
+  level: INFO
+
+entryPoints:
+  web:
+    address: ":8080/tcp"
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+          permanent: true
+
+  websecure:
+    address: ":8443/tcp"
+    http:
+      tls: {}
+
+providers:
+  file:
+    filename: /etc/traefik/dynamic.yml
+    watch: true
+
+certificatesResolvers:
+  myresolver:
+    acme:
+      email: ${ACME_EMAIL}
+      storage: /certs/acme.json
+      tlsChallenge: {}

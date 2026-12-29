@@ -1,0 +1,30 @@
+[Unit]
+Description=Nextcloud MariaDB Database
+
+[Container]
+Image=docker.io/library/mariadb:10
+AutoUpdate=registry
+Pod=nextcloud.pod
+
+Environment=MYSQL_DATABASE=owncloud
+Environment=MYSQL_USER=owncloud
+Environment=MARIADB_ROOT_PASSWORD_FILE=/run/secrets/nc_db_root_pw
+Environment=MARIADB_PASSWORD_FILE=/run/secrets/nc_db_pw
+Environment=MARIADB_AUTO_UPGRADE=1
+Environment=MARIADB_DISABLE_UPGRADE_BACKUP=1
+
+Secret=nc_db_root_pw
+Secret=nc_db_pw
+
+Volume=%h/apps/nextcloud/db:/var/lib/mysql:Z
+Exec=--transaction-isolation=READ-COMMITTED --binlog-format=ROW
+
+# Security Hardening
+NoNewPrivileges=true
+DropCapability=ALL
+AddCapability=CHOWN DAC_OVERRIDE SETGID SETUID
+Tmpfs=/tmp:rw,noexec,nosuid,size=256M
+Tmpfs=/run/mysqld:rw,noexec,nosuid,size=32M
+
+[Service]
+Restart=always

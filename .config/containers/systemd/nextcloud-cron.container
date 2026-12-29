@@ -1,0 +1,20 @@
+[Unit]
+Description=Nextcloud Background Cron
+Requires=nextcloud.service
+After=nextcloud.service
+
+[Container]
+Image=docker.io/library/nextcloud:apache
+AutoUpdate=registry
+Pod=nextcloud.pod
+Entrypoint=/cron.sh
+
+Volume=%h/apps/nextcloud/html:/var/www/html:Z
+Volume=%h/apps/nextcloud/data:/var/www/html/data:Z
+
+NoNewPrivileges=true
+DropCapability=ALL
+AddCapability=SETGID SETUID
+
+[Service]
+Restart=always

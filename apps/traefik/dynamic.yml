@@ -1,0 +1,74 @@
+http:
+  middlewares:
+    secure-headers:
+      headers:
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+        stsPreload: true
+        contentTypeNosniff: true
+        frameDeny: true
+        referrerPolicy: "strict-origin-when-cross-origin"
+
+    nextcloud-dav:
+      redirectRegex:
+        permanent: true
+        regex: "^https?://(.*)/.well-known/(card|cal)dav"
+        replacement: "https://${1}/remote.php/dav/"
+
+    nextcloud-wellknown:
+      redirectRegex:
+        permanent: true
+        regex: "^https?://([^/]*)(/.well-known[^#]*)"
+        replacement: "https://${1}/index.php$2"
+
+    nextcloud-sec-headers:
+      headers:
+        browserXssFilter: true
+        contentTypeNosniff: true
+        frameDeny: true
+        stsIncludeSubdomains: true
+        stsPreload: true
+        stsSeconds: 31536000
+        customFrameOptionsValue: "SAMEORIGIN"
+        customResponseHeaders:
+          server: ""
+          x-powered-by: ""
+
+    jellyfin-mw:
+      headers:
+        stsSeconds: 315360000
+        stsIncludeSubdomains: true
+        stsPreload: true
+        frameDeny: true
+        contentTypeNosniff: true
+        browserXssFilter: true
+        customFrameOptions: "allow-from https://music.${FQDN}"
+        customResponseHeaders:
+          X-Robots-Tag: "noindex,nofollow,nosnippet,noarchive,notranslate,noimageindex"
+
+  routers:
+    nextcloud:
+      rule: "Host(`${FQDN}`)"
+      entryPoints: ["websecure"]
+      middlewares: ["secure-headers", "nextcloud-dav", "nextcloud-wellknown", "nextcloud-sec-headers"]
+      service: nextcloud
+      tls:
+        certResolver: myresolver
+
+    jellyfin:
+      rule: "Host(`music.${FQDN}`)"
+      entryPoints: ["websecure"]
+      middlewares: ["secure-headers","jellyfin-mw"]
+      service: jellyfin
+      tls:
+        certResolver: myresolver
+
+  services:
+    nextcloud:
+      loadBalancer:
+        servers:
+          - url: "http://nextcloud:80"
+    jellyfin:
+      loadBalancer:
+        servers:
+          - url: "http://jellyfin:8096"

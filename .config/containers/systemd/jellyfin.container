@@ -1,0 +1,31 @@
+[Unit]
+Description=Jellyfin Media Server
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image=docker.io/jellyfin/jellyfin:latest
+AutoUpdate=registry
+Network=proxy.network
+HostName=jellyfin
+User=10000:10000
+
+Environment=JELLYFIN_PublishedServerUrl=https://music.${FQDN}
+Environment=TZ=Europe/London
+
+Volume=%h/apps/jellyfin/config:/config:Z
+Volume=%h/apps/jellyfin/cache:/cache:Z
+# Mount media as Read-Only so Jellyfin cannot modify or delete your media files
+Volume=%h/apps/jellyfin/media:/media:ro,Z
+
+# Security Hardening (Zero Linux capabilities required)
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=ALL
+Tmpfs=/tmp:rw,noexec,nosuid,size=512M
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

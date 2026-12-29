@@ -1,0 +1,20 @@
+[Unit]
+Description=Nextcloud Redis Cache
+
+[Container]
+Image=docker.io/library/redis:alpine
+AutoUpdate=registry
+Pod=nextcloud.pod
+
+Secret=nc_redis_pw
+Exec=/bin/sh -c 'redis-server --save 60 1 --loglevel warning --requirepass "$(cat /run/secrets/nc_redis_pw)"'
+
+Volume=%h/apps/nextcloud/redis:/data:Z
+
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=ALL
+AddCapability=SETGID SETUID
+
+[Service]
+Restart=always

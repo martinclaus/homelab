@@ -42,7 +42,6 @@ http:
         frameDeny: true
         contentTypeNosniff: true
         browserXssFilter: true
-        customFrameOptions: "allow-from https://music.${FQDN}"
         customResponseHeaders:
           X-Robots-Tag: "noindex,nofollow,nosnippet,noarchive,notranslate,noimageindex"
 

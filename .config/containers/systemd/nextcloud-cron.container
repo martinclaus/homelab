@@ -11,6 +11,7 @@ Entrypoint=/cron.sh
 
 Volume=%h/apps/nextcloud/html:/var/www/html:Z
 Volume=%h/apps/nextcloud/data:/var/www/html/data:Z
+Volume=%h/apps/nextcloud/config:/var/www/html/config:Z
 
 NoNewPrivileges=true
 DropCapability=ALL

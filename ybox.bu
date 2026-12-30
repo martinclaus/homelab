@@ -77,6 +77,33 @@ storage:
         name: containers
 
   files:
+    - path: /etc/zincati/config.d/55-updates-strategy.toml
+      mode: 0644
+      contents:
+        inline: |
+          [updates]
+          strategy = "periodic"
+
+          [updates.periodic]
+          time_zone = "localtime"
+
+          [[updates.periodic.window]]
+          days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+          start_time = "01:00"
+          length_minutes = 60
+
+    - path: /etc/homelab/rsync-incremental-backup-system.sh
+      mode: 0755
+      contents:
+        local: bin/rsync-incremental-backup-system.sh
+
+    # Mount the existing external backup filesystem without reformatting it.
+    - path: /etc/fstab
+      append:
+        - inline: |
+
+            UUID=91da5915-3eb2-4995-94e6-31e16efd1390 /var/mnt/backup ext4 defaults,nofail,x-systemd.device-timeout=10s 0 0
+
     # Server hostname
     - path: /etc/hostname
       mode: 0644
@@ -136,6 +163,13 @@ storage:
 
 systemd:
   units:
+    - name: homelab-backup.service
+      contents_local: systemd/homelab-backup.service
+
+    - name: homelab-backup.timer
+      enabled: true
+      contents_local: systemd/homelab-backup.timer
+
     # Enable the nftables firewall at boot
     - name: nftables.service
       enabled: true

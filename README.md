@@ -65,9 +65,13 @@ match the private keys you intend to use. Replace the public keys if needed.
    ```bash
    envsubst '${ADMIN_PASSWORD_HASH} ${CONTAINERS_PASSWORD_HASH}' \
      < ybox.bu \
-     | podman run --rm -i quay.io/coreos/butane:release --pretty --strict \
+     | podman run --rm -i -v "$PWD:/config:ro" \
+       quay.io/coreos/butane:release --files-dir /config --pretty --strict \
      > ybox.ign
    ```
+
+   Run this from the repository root so Butane can include the backup script
+   and systemd units.
 
    Verify the output before using it:
 
@@ -125,6 +129,83 @@ systemctl --user status nextcloud-pod.service nextcloud-db.service \
   nextcloud-redis.service nextcloud.service nextcloud-cron.service \
   jellyfin.service traefik.service
 ```
+
+## OS updates
+
+Zincati installs OS updates automatically. Update reboots are allowed daily
+from 01:00 to 02:00 server local time; check the timezone with `timedatectl`.
+The window does not schedule a reboot when no update is ready. A long-running
+backup can still overlap a reboot, and the one-time Cockpit installation
+reboot is not controlled by Zincati.
+
+Ignition applies this configuration only on new installations. On an existing
+server, create `/etc/zincati/config.d/55-updates-strategy.toml` with:
+
+```toml
+[updates]
+strategy = "periodic"
+
+[updates.periodic]
+time_zone = "localtime"
+
+[[updates.periodic.window]]
+days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+start_time = "01:00"
+length_minutes = 60
+```
+
+Then run `sudo systemctl restart zincati` to apply it.
+
+## External backup drive
+
+On a new installation, Ignition adds an `/etc/fstab` entry for filesystem UUID
+`91da5915-3eb2-4995-94e6-31e16efd1390` at `/var/mnt/backup`. It does not
+format the drive. The configured filesystem type is ext4. The server can boot
+without the drive; if it is connected after boot, mount it manually:
+
+```bash
+sudo mkdir -p /var/mnt/backup
+sudo mount /var/mnt/backup
+findmnt --mountpoint /var/mnt/backup
+```
+
+Ignition runs only on first boot. For an existing installation, add this line
+to `/etc/fstab` manually, then run `sudo systemctl daemon-reload` and the
+mount and verification commands above:
+
+```fstab
+UUID=91da5915-3eb2-4995-94e6-31e16efd1390 /var/mnt/backup ext4 defaults,nofail,x-systemd.device-timeout=10s 0 0
+```
+
+The system timer runs the backup as root daily at 03:00 server local time. If
+the server was off at that time, the timer runs once after it starts. A missing
+drive causes the backup to fail; reconnect and mount it, then start the service
+manually if needed. The backup copies `/home/containers/` to `/var/mnt/backup`
+and refuses to run unless the destination is a mount point. Ensure the mounted
+filesystem supports the permissions and hard links needed by the backup.
+
+On an existing installation, after configuring the mount, install the script and
+units from a trusted checkout as an administrator:
+
+```bash
+sudo install -d -m 0755 /etc/homelab
+sudo install -m 0755 bin/rsync-incremental-backup-system.sh /etc/homelab/
+sudo install -m 0644 systemd/homelab-backup.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now homelab-backup.timer
+```
+
+Reinstall the script or units after changing them in the checkout. To run a
+backup immediately and inspect the schedule and logs:
+
+```bash
+sudo systemctl start homelab-backup.service
+systemctl list-timers homelab-backup.timer
+sudo journalctl -u homelab-backup.service
+```
+
+The script copies live container files; a successful run alone does not ensure
+that a running database backup is consistent.
 
 ## Ports and access
 

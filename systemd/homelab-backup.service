@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up homelab container data
+Wants=var-mnt-backup.mount
+After=var-mnt-backup.mount
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+ExecStart=/usr/bin/bash /etc/homelab/rsync-incremental-backup-system.sh
+TimeoutStartSec=infinity

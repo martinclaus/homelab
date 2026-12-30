@@ -3,7 +3,7 @@
 # v1.2.4
 
 # Configuration variables (change as you wish)
-src="/home/containers/"
+src="/var/home/containers/"
 dst="${1:-/var/mnt/backup}"
 backupDepth=${backupDepth:-7}
 timeout=${timeout:-1800}

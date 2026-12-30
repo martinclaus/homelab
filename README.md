@@ -45,16 +45,19 @@ match the private keys you intend to use. Replace the public keys if needed.
 
 1. Generate password hashes.
 
-   Run the command for each account and enter the desired password when
-   prompted:
+   In Bash, run the following and enter each password when prompted:
 
    ```bash
-   ADMIN_PASSWORD_HASH="$(podman run --rm -it quay.io/coreos/mkpasswd --method=yescrypt)"
-   CONTAINERS_PASSWORD_HASH="$(podman run --rm -it quay.io/coreos/mkpasswd --method=yescrypt)"
-
+   echo "Enter the admin password:"
+   ADMIN_PASSWORD_HASH="$(podman run --rm -it quay.io/coreos/mkpasswd --method=yescrypt | tail -n 1 | tr -d '\r')"
+   echo "Enter the containers password:"
+   CONTAINERS_PASSWORD_HASH="$(podman run --rm -it quay.io/coreos/mkpasswd --method=yescrypt | tail -n 1 | tr -d '\r')"
    export ADMIN_PASSWORD_HASH CONTAINERS_PASSWORD_HASH
    ```
 
+   The last output line contains the hash; carriage returns from the container
+   TTY are removed. If you previously generated `ybox.ign` with a prompt
+   included in a hash, regenerate it in the next step.
    Keep these shell variables and the generated Ignition file private: password
    hashes are sensitive.
 
@@ -76,7 +79,7 @@ match the private keys you intend to use. Replace the public keys if needed.
    Verify the output before using it:
 
    ```bash
-   podman run --rm -i quay.io/coreos/ignition-validate:release < ybox.ign
+   podman run --rm -i quay.io/coreos/ignition-validate:release - < ybox.ign
    ```
 
 3. Serve the Ignition file from a workstation on the same network.

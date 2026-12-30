@@ -12,12 +12,8 @@ rotationLockFileName="${rotationLockFileName:-.rsync-rotation-lock}"
 pathBakN="${pathBakN:-backup}"
 nameBakN="${nameBakN:-backup}"
 exclusionFileName="${exclusionFileName:-exclude.txt}"
-logDateCmd="${logDateCmd:-printf %(%FT%T%z)T}"
-logName="${logName:-rsync-incremental-backup_$(printf '%(%F)T')_$(printf '%(%H-%M-%S)T').log}"
 ownFolderName="${ownFolderName:-.rsync-incremental-backup}"
-logFolderName="${logFolderName:-log}"
 additionalFlags="${additionalFlags:-}"
-maxLogFiles="${maxLogFiles:-20}"
 
 if ! mountpoint -q -- "${dst}"; then
         echo "Backup destination is not a mount point: ${dst}" >&2
@@ -26,27 +22,15 @@ fi
 
 # Combinate previously defined variables for use (don't touch this)
 ownFolderPath="${HOME}/${ownFolderName}"
-tempLogPath="${ownFolderPath}/system_${dst//[\/]/\\}"
 exclusionFilePath="${ownFolderPath}/${exclusionFileName}"
 bak0="${dst}/${pathBak0}"
 rotationLockFilePath="${dst}/${rotationLockFileName}"
-logPath="${dst}/${pathBakN}/${logFolderName}"
-logFile="${tempLogPath}/${logName}"
 
-# Prepare own folder
-mkdir -p "${tempLogPath}"
-touch "${logFile}"
-touch "${exclusionFilePath}"
-
-writeToLog() {
-        echo -e "${1}" | tee -a "${logFile}"
-}
-
-writeToLog "********************************"
-writeToLog "*                              *"
-writeToLog "*   rsync-incremental-backup   *"
-writeToLog "*                              *"
-writeToLog "********************************"
+# Prepare exclusion file
+if ! mkdir -p "${ownFolderPath}" || ! touch "${exclusionFilePath}"; then
+        echo "Failed to prepare backup exclusion file: ${exclusionFilePath}" >&2
+        exit 1
+fi
 
 # Prepare backup paths
 i=1
@@ -56,37 +40,12 @@ do
         true "$((i = i + 1))"
 done
 
-writeToLog "\\n[$(${logDateCmd})] You are going to backup"
-writeToLog "\\tfrom:  ${src}"
-writeToLog "\\tto:    ${bak0}"
-writeToLog "\\twith:"
-writeToLog "\\t\\tbackupDepth = ${backupDepth}"
-writeToLog "\\t\\tmaxLogFiles = ${maxLogFiles}"
-writeToLog "\\t\\tadditionalFlags = ${additionalFlags}"
+printf 'Starting backup: source=%s destination=%s backupDepth=%s\n' "${src}" "${bak0}" "${backupDepth}"
 
-# Prepare paths at destination
-mkdir -p "${dst}" "${logPath}"
-
-if [ ${maxLogFiles} -ne 0 ]
-then
-        writeToLog "\\n[$(${logDateCmd})] Old logs sending begins\\n"
-
-        # Send old pending logs to destination
-        rsync -rhv --remove-source-files --exclude="${logName}" --log-file="${logFile}" \
-                "${tempLogPath}/" "${logPath}/"
-
-        writeToLog "\\n[$(${logDateCmd})] Old logs sending finished"
-else
-        writeToLog "\\n[$(${logDateCmd})] Logs sending disabled, deleting old local logs"
-
-        # Remove all logs except current one
-        ls -r ${tempLogPath}/*.log | tail -n +2 | xargs -r rm
+if ! mkdir -p "${dst}/${pathBakN}"; then
+        echo "Failed to prepare backup rotation directory: ${dst}/${pathBakN}" >&2
+        exit 1
 fi
-
-writeToLog "\\n[$(${logDateCmd})] Deleting excess of logs at target"
-
-# Try to delete excess of log files, older first
-[ -d ${logPath} ] && ls -r ${logPath}/*.log | tail -n +${maxLogFiles} | xargs -r rm
 
 # Rotate backups if last rsync succeeded ..
 if [ ! -e "${rotationLockFilePath}" ]
@@ -94,7 +53,7 @@ then
         # .. and there is previous data
         if [ -d "${bak0}" ]
         then
-                writeToLog "\\n[$(${logDateCmd})] Backups rotation begins"
+                echo "Rotating previous backups"
 
                 true "$((i = i - 1))"
 
@@ -114,29 +73,33 @@ then
                         fi
                 done
 
-                writeToLog "[$(${logDateCmd})] Backups rotation finished\\n"
+                echo "Backup rotation finished"
         else
-                writeToLog "\\n[$(${logDateCmd})] No previous data found, there is no backups to be rotated\\n"
+                echo "No previous backup to rotate"
         fi
 else
-        writeToLog "\\n[$(${logDateCmd})] Last backup failed, backups will not be rotated\\n"
+        echo "Previous backup failed; skipping rotation"
 fi
 
 # Set rotation lock file to detect in next run when backup fails
 touch "${rotationLockFilePath}"
 
-writeToLog "[$(${logDateCmd})] Backup begins\\n"
+echo "Starting rsync"
 
 # Do the backup (with mandatory exclusions)
-rsync -aAhv --progress --timeout="${timeout}" --delete -W --link-dest="${bak1}/" \
-        --log-file="${logFile}" --exclude="${ownFolderName}/" --exclude-from="${exclusionFilePath}" \
+rsync -aAh --timeout="${timeout}" --delete -W --link-dest="${bak1}/" \
+        --exclude="${ownFolderName}/" --exclude-from="${exclusionFilePath}" \
         --exclude={"/dev/*","/proc/*","/sys/*","/tmp/*","/run/*","/mnt/*","/media/*","/lost+found"} \
         ${additionalFlags} "${src}/" "${bak0}/"
 
 rsyncExitCode=${?}
 if [ ${rsyncExitCode} -eq 0 ] || [ ${rsyncExitCode} -eq 24 ]
 then
-        writeToLog "\\n[$(${logDateCmd})] Backup completed successfully"
+        if [ "${rsyncExitCode}" -eq 24 ]; then
+                echo "Backup completed with vanished source files (rsync exit 24)" >&2
+        else
+                echo "Backup completed successfully"
+        fi
 
         # Clear unneeded partials and lock file
         rm -rf "${rotationLockFilePath}"
@@ -144,16 +107,8 @@ then
         touch -m "${bak0}"
         rsyncFail=0
 else
-        writeToLog "\\n[$(${logDateCmd})] Backup failed, try again later"
+        echo "Backup failed (rsync exit ${rsyncExitCode})" >&2
         rsyncFail=1
-fi
-
-if [ ${maxLogFiles} -ne 0 ]
-then
-        writeToLog "\\n[$(${logDateCmd})] Sending current log to target"
-
-        # Send the complete log file to destination
-        mv "${logFile}" "${logPath}"
 fi
 
 exit "${rsyncFail}"

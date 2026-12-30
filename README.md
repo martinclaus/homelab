@@ -204,6 +204,11 @@ systemctl list-timers homelab-backup.timer
 sudo journalctl -u homelab-backup.service
 ```
 
+The journal contains backup status and errors; the script does not create log
+files or remove existing ones. By default, Fedora CoreOS retains the journal
+across reboots. Its shared size limit is approximately 10% of the filesystem,
+up to 4 GiB, with no fixed retention period.
+
 The script copies live container files; a successful run alone does not ensure
 that a running database backup is consistent.
 

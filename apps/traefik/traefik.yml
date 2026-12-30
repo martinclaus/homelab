@@ -11,7 +11,7 @@ entryPoints:
     http:
       redirections:
         entryPoint:
-          to: websecure
+          to: ":443"
           scheme: https
           permanent: true
 

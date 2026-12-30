@@ -79,6 +79,13 @@ storage:
         name: containers
 
   files:
+    # Allow rootless services to bind host ports 80 and above.
+    - path: /etc/sysctl.d/90-rootless-ports.conf
+      mode: 0644
+      contents:
+        inline: |
+          net.ipv4.ip_unprivileged_port_start = 80
+
     - path: /etc/zincati/config.d/55-updates-strategy.toml
       mode: 0644
       contents:
@@ -126,7 +133,7 @@ storage:
           Match User core,containers
             PasswordAuthentication yes
 
-    # Firewall rules: drop all incoming traffic except SSH (22), 8080, 8443, and Cockpit (9090)
+    # Firewall rules: drop all incoming traffic except SSH, HTTP, HTTPS, and Cockpit
     - path: /etc/sysconfig/nftables.conf
       overwrite: true
       mode: 0600
@@ -151,8 +158,8 @@ storage:
               ip protocol icmp accept
               ip6 nexthdr ipv6-icmp accept
 
-              # Allow SSH (22), 8080, 8443, and Cockpit (9090)
-              tcp dport { 22, 8080, 8443, 9090 } accept
+              # Allow SSH (22), HTTP (80), HTTPS (443), and Cockpit (9090)
+              tcp dport { 22, 80, 443, 9090 } accept
             }
 
             chain forward {

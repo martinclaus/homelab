@@ -9,12 +9,13 @@ and Jellyfin.
 
 ### Traefik
 
-Traefik is the reverse proxy for the published services. It listens on ports
-8080/8443, redirects HTTP to HTTPS, loads routes from
-`apps/traefik/dynamic.yml`, and obtains certificates with ACME TLS challenge.
+Traefik is the reverse proxy for the published services. It publishes host ports
+80/443 (mapped to container ports 8080/8443), redirects HTTP to HTTPS, loads
+routes from `apps/traefik/dynamic.yml`, and obtains certificates with ACME TLS
+challenge.
 `setup.sh` substitutes the domain and ACME email into the configuration.
 The public domain names must resolve to the server, and public TCP port 443
-must reach Traefik on port 8443 for the TLS challenge.
+must reach the server for the TLS challenge.
 
 ### Nextcloud
 
@@ -261,14 +262,51 @@ The configured firewall accepts:
 | Port | Purpose |
 | --- | --- |
 | 22 | SSH |
-| 8080 | Traefik HTTP (redirected to HTTPS) |
-| 8443 | Traefik HTTPS |
+| 80 | Traefik HTTP (redirected to HTTPS) |
+| 443 | Traefik HTTPS |
 | 9090 | Cockpit |
 
 The firewall is installed in `/etc/sysconfig/nftables.conf` and permits
 forwarded traffic. Other incoming ports are dropped.
 
-For standard public URLs without port numbers, forward public TCP ports 80
-and 443 to the server's ports 8080 and 8443 respectively. Port 443 forwarding
-is also required for the configured ACME TLS challenge. Without forwarding,
-direct HTTPS access uses `:8443`.
+If the server is behind a router, forward public TCP ports 80 and 443 to
+ports 80 and 443 on the server. Port 443 forwarding is required for the
+configured ACME TLS challenge.
+
+The provisioning configuration sets `net.ipv4.ip_unprivileged_port_start=80`
+so rootless Podman can publish these ports. This host-wide setting also allows
+other unprivileged processes to bind ports 80 through 1023.
+
+On an existing installation, Ignition does not rerun. As an administrator,
+create `/etc/sysctl.d/90-rootless-ports.conf` containing:
+
+```ini
+net.ipv4.ip_unprivileged_port_start = 80
+```
+
+Apply it immediately:
+
+```bash
+sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80
+```
+
+Update the TCP port list in `/etc/sysconfig/nftables.conf` to
+`{ 22, 80, 443, 9090 }`, then validate and reload it:
+
+```bash
+sudo nft -c -f /etc/sysconfig/nftables.conf &&
+  sudo systemctl restart nftables.service
+```
+
+The firewall configuration flushes the active nftables ruleset, which can
+disrupt rules installed by other services. Update any router forwarding to the
+new host ports. As `containers`, change the HTTP redirection target in
+`~/apps/traefik/traefik.yml` from `websecure` to `":443"` so redirects use
+the public HTTPS port. Then install the updated Quadlet from the repository and
+restart Traefik:
+
+```bash
+cp .config/containers/systemd/traefik.container ~/.config/containers/systemd/
+systemctl --user daemon-reload
+systemctl --user restart traefik.service
+```

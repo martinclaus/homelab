@@ -4,10 +4,12 @@ version: 1.7.0
 passwd:
   users:
     # 1. Management User (sudo & system Cockpit access)
-    - name: martin
+    - name: core
       groups:
         - wheel
         - sudo
+        - adm
+        - systemd-journal
       password_hash: "${ADMIN_PASSWORD_HASH}"
       ssh_authorized_keys:
         - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGNruPnjQQnhu9OcBoAhs+yhVsi7Uu33XOLfx0QmItc6 ybox-martin"
@@ -116,12 +118,12 @@ storage:
       contents:
         inline: ""
 
-    # Allow password authentication ONLY for Cockpit's local web login (for martin & containers)
+    # Allow SSH password authentication for core and containers
     - path: /etc/ssh/sshd_config.d/02-cockpit-passwords.conf
       mode: 0644
       contents:
         inline: |
-          Match User martin,containers
+          Match User core,containers
             PasswordAuthentication yes
 
     # Firewall rules: drop all incoming traffic except SSH (22), 8080, 8443, and Cockpit (9090)

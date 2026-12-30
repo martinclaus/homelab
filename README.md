@@ -102,9 +102,10 @@ match the private keys you intend to use. Replace the public keys if needed.
      --insecure-ignition
    ```
 
-   Reboot after installation. The system creates the `martin` and
-   `containers` accounts, enables `nftables`, and configures rootless Podman
-   socket access. On first boot it installs Cockpit and reboots once more.
+   Reboot after installation. The system configures the `core` management
+   account, creates the `containers` account, enables `nftables`, and configures
+   rootless Podman socket access. On first boot it installs Cockpit and reboots
+   once more.
 
 5. After the automatic reboot, verify the Cockpit socket:
 
@@ -118,7 +119,7 @@ match the private keys you intend to use. Replace the public keys if needed.
    sudo systemctl enable --now cockpit.socket
    ```
 
-   Open `https://<server-ip>:9090` and log in as `martin` with the configured
+   Open `https://<server-ip>:9090` and log in as `core` with the configured
    password. Cockpit's default self-signed certificate may cause a browser
    warning. If installation failed, inspect:
 
@@ -127,6 +128,22 @@ match the private keys you intend to use. Replace the public keys if needed.
    ```
 
    Use `-b -1` instead of `-b` if the installation ran during the previous boot.
+
+On an existing installation, Ignition does not rerun. To migrate from `martin`,
+keep the current session open, set a password for `core`, and copy the
+management SSH key provisioned by the previous configuration:
+
+```bash
+sudo passwd core
+sudo -u core install -d -m 0700 /home/core/.ssh /home/core/.ssh/authorized_keys.d
+sudo install -o core -g core -m 0600 \
+  /home/martin/.ssh/authorized_keys.d/ignition \
+  /home/core/.ssh/authorized_keys.d/homelab-management
+```
+
+Test SSH, Cockpit, and `sudo` as `core` before disabling or removing `martin`.
+Existing installations retain their SSH password-authentication configuration;
+the new configuration permits SSH passwords for `core` and `containers`.
 
 ## Initialize rootless workloads
 

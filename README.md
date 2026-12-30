@@ -103,8 +103,30 @@ match the private keys you intend to use. Replace the public keys if needed.
    ```
 
    Reboot after installation. The system creates the `martin` and
-   `containers` accounts, enables Cockpit and `nftables`, and configures
-   rootless Podman socket access.
+   `containers` accounts, enables `nftables`, and configures rootless Podman
+   socket access. On first boot it installs Cockpit and reboots once more.
+
+5. After the automatic reboot, verify the Cockpit socket:
+
+   ```bash
+   systemctl status cockpit.socket
+   ```
+
+   If it is not enabled and active, run:
+
+   ```bash
+   sudo systemctl enable --now cockpit.socket
+   ```
+
+   Open `https://<server-ip>:9090` and log in as `martin` with the configured
+   password. Cockpit's default self-signed certificate may cause a browser
+   warning. If installation failed, inspect:
+
+   ```bash
+   sudo journalctl -u install-cockpit.service -b
+   ```
+
+   Use `-b -1` instead of `-b` if the installation ran during the previous boot.
 
 ## Initialize rootless workloads
 

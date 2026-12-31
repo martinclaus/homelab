@@ -19,8 +19,6 @@ if ! mountpoint -q -- "${dst}"; then
         exit 1
 fi
 
-rsyncCommand=(rsync)
-rsyncSelinuxFlags=()
 if [ -n "${selinuxDomain}" ]; then
         if ! expectedContext=$(matchpathcon -n "${dst}"); then
                 echo "Failed to look up SELinux context for: ${dst}" >&2
@@ -54,19 +52,27 @@ if [ -n "${selinuxDomain}" ]; then
                 echo "Backup destination has an incorrect SELinux label: ${dst}" >&2
                 exit 1
         fi
-        rsyncCommand=(runcon -t "${selinuxDomain}" /usr/bin/rsync)
-        rsyncSelinuxFlags=(--numeric-ids)
 fi
+
+runRsync() {
+        if [ -n "${selinuxDomain}" ]; then
+                runcon -t "${selinuxDomain}" /usr/bin/rsync --numeric-ids "$@"
+        else
+                rsync "$@"
+        fi
+}
 
 # Combinate previously defined variables for use (don't touch this)
 bak0="${dst}/${pathBak0}"
 rotationLockFilePath="${dst}/${rotationLockFileName}"
 
 # Prepare backup paths
+backupPaths=("${bak0}")
 i=1
 while [ "${i}" -le "${backupDepth}" ]
 do
-        export "bak${i}=${dst}/${pathBakN}/${nameBakN}.${i}"
+        backupPaths[i]="${dst}/${pathBakN}/${nameBakN}.${i}"
+        export "bak${i}=${backupPaths[i]}"
         true "$((i = i + 1))"
 done
 
@@ -88,18 +94,17 @@ then
                 true "$((i = i - 1))"
 
                 # Remove the oldest backup if exists
-                bak="bak${i}"
-                rm -rf "${!bak}"
+                rm -rf -- "${backupPaths[i]}"
 
                 # Rotate the previous backups
                 while [ "${i}" -gt 0 ]
                 do
-                        bakNewPath="bak${i}"
+                        bakNewPath="${backupPaths[i]}"
                         true "$((i = i - 1))"
-                        bakOldPath="bak${i}"
-                        if [ -d "${!bakOldPath}" ]
+                        bakOldPath="${backupPaths[i]}"
+                        if [ -d "${bakOldPath}" ]
                         then
-                                mv "${!bakOldPath}" "${!bakNewPath}"
+                                mv "${bakOldPath}" "${bakNewPath}"
                         fi
                 done
 
@@ -117,7 +122,7 @@ touch "${rotationLockFilePath}"
 echo "Starting rsync"
 
 # Back up application data and user service configuration only.
-"${rsyncCommand[@]}" -aAh "${rsyncSelinuxFlags[@]}" --timeout="${timeout}" --delete -W --link-dest="${bak1}/" \
+runRsync -aAh --timeout="${timeout}" --delete -W --link-dest="${bak1}/" \
         --include='/apps/***' \
         --include='/.config/' \
         --include='/.config/containers/' \

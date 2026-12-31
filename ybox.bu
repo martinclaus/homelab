@@ -206,7 +206,7 @@ systemd:
         [Service]
         Type=oneshot
         RemainAfterExit=yes
-        ExecStart=/usr/bin/rpm-ostree install --idempotent --allow-inactive cockpit-ws cockpit-system cockpit-ostree cockpit-podman cockpit-storaged cockpit-networkmanager pcp
+        ExecStart=/usr/bin/rpm-ostree install --idempotent --allow-inactive cockpit-ws cockpit-system cockpit-ostree cockpit-podman cockpit-storaged cockpit-networkmanager pcp python3-pcp
         ExecStart=/usr/bin/touch /var/lib/cockpit-installed.stamp
         ExecStart=/usr/bin/systemctl reboot
 

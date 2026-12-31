@@ -1,0 +1,1 @@
+/mnt/backup(/.*)? gen_context(system_u:object_r:homelab_backup_data_t,s0)

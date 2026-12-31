@@ -11,26 +11,56 @@ pathBak0="${pathBak0:-data}"
 rotationLockFileName="${rotationLockFileName:-.rsync-rotation-lock}"
 pathBakN="${pathBakN:-backup}"
 nameBakN="${nameBakN:-backup}"
-exclusionFileName="${exclusionFileName:-exclude.txt}"
-ownFolderName="${ownFolderName:-.rsync-incremental-backup}"
 additionalFlags="${additionalFlags:-}"
+selinuxDomain="${selinuxDomain:-}"
 
 if ! mountpoint -q -- "${dst}"; then
         echo "Backup destination is not a mount point: ${dst}" >&2
         exit 1
 fi
 
+rsyncCommand=(rsync)
+rsyncSelinuxFlags=()
+if [ -n "${selinuxDomain}" ]; then
+        if ! expectedContext=$(matchpathcon -n "${dst}"); then
+                echo "Failed to look up SELinux context for: ${dst}" >&2
+                exit 1
+        fi
+        case "${expectedContext}" in
+                *:homelab_backup_data_t:*) ;;
+                *)
+                        echo "Backup destination lacks the homelab SELinux label rule: ${dst}" >&2
+                        exit 1
+                        ;;
+        esac
+
+        selinuxLabelMarker="${dst}/.homelab-backup-selinux-v1"
+        if [ ! -e "${selinuxLabelMarker}" ]; then
+                echo "Labeling backup filesystem for SELinux"
+                if ! restorecon -R -x "${dst}"; then
+                        echo "Failed to label backup filesystem: ${dst}" >&2
+                        exit 1
+                fi
+                if ! matchpathcon -V "${dst}" >/dev/null; then
+                        echo "Backup destination has an incorrect SELinux label: ${dst}" >&2
+                        exit 1
+                fi
+                if ! touch "${selinuxLabelMarker}"; then
+                        echo "Failed to record backup filesystem labeling: ${selinuxLabelMarker}" >&2
+                        exit 1
+                fi
+        fi
+        if ! matchpathcon -V "${dst}" >/dev/null; then
+                echo "Backup destination has an incorrect SELinux label: ${dst}" >&2
+                exit 1
+        fi
+        rsyncCommand=(runcon -t "${selinuxDomain}" /usr/bin/rsync)
+        rsyncSelinuxFlags=(--numeric-ids)
+fi
+
 # Combinate previously defined variables for use (don't touch this)
-ownFolderPath="${HOME}/${ownFolderName}"
-exclusionFilePath="${ownFolderPath}/${exclusionFileName}"
 bak0="${dst}/${pathBak0}"
 rotationLockFilePath="${dst}/${rotationLockFileName}"
-
-# Prepare exclusion file
-if ! mkdir -p "${ownFolderPath}" || ! touch "${exclusionFilePath}"; then
-        echo "Failed to prepare backup exclusion file: ${exclusionFilePath}" >&2
-        exit 1
-fi
 
 # Prepare backup paths
 i=1
@@ -86,10 +116,14 @@ touch "${rotationLockFilePath}"
 
 echo "Starting rsync"
 
-# Do the backup (with mandatory exclusions)
-rsync -aAh --timeout="${timeout}" --delete -W --link-dest="${bak1}/" \
-        --exclude="${ownFolderName}/" --exclude-from="${exclusionFilePath}" \
-        --exclude={"/dev/*","/proc/*","/sys/*","/tmp/*","/run/*","/mnt/*","/media/*","/lost+found"} \
+# Back up application data and user service configuration only.
+"${rsyncCommand[@]}" -aAh "${rsyncSelinuxFlags[@]}" --timeout="${timeout}" --delete -W --link-dest="${bak1}/" \
+        --include='/apps/***' \
+        --include='/.config/' \
+        --include='/.config/containers/' \
+        --include='/.config/containers/systemd/***' \
+        --include='/.config/systemd/***' \
+        --exclude='*' \
         ${additionalFlags} "${src}/" "${bak0}/"
 
 rsyncExitCode=${?}

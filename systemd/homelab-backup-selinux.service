@@ -1,0 +1,10 @@
+[Unit]
+Description=Install homelab backup SELinux policy
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/semodule -i /etc/homelab/homelab_backup.pp
+
+[Install]
+WantedBy=multi-user.target

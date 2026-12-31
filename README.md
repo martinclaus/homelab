@@ -223,23 +223,52 @@ UUID=91da5915-3eb2-4995-94e6-31e16efd1390 /var/mnt/backup ext4 defaults,nofail,x
 The system timer runs the backup as root daily at 03:00 server local time. If
 the server was off at that time, the timer runs once after it starts. A missing
 drive causes the backup to fail; reconnect and mount it, then start the service
-manually if needed. The backup copies `/home/containers/` to `/var/mnt/backup`
-and refuses to run unless the destination is a mount point. Ensure the mounted
-filesystem supports the permissions and hard links needed by the backup.
+manually if needed. From `/var/home/containers/`, the backup copies `apps/`,
+`.config/containers/systemd/`, and `.config/systemd/` to `/var/mnt/backup`.
+This includes all of `apps/`, not just mounted paths. Other paths, including
+Podman storage and system-wide units in `/etc/systemd/`, are not included.
+The script no longer reads an exclusion file. It refuses to run unless the
+destination is a mount point. Ensure the mounted filesystem supports the
+permissions and hard links needed by the backup.
 
-On an existing installation, after configuring the mount, install the script and
-units from a trusted checkout as an administrator:
+The backup service installs the supplied SELinux policy and runs rsync in its
+own domain. Its read access is limited by SELinux type, not exact pathname;
+the rotation shell remains in its normal systemd domain. Rsync preserves
+numeric user and group IDs rather than mapping names.
+
+On the first backup, the script recursively labels the mounted backup
+filesystem, including existing files, and records completion in
+`.homelab-backup-selinux-v1` on that filesystem. This can take time and may
+affect other services using the drive. Later backups rely on inherited labels;
+if existing files are relabeled externally, remove that marker to repeat the
+labeling. The policy's file-context rule covers `/var/mnt/backup`; a different
+destination requires its own rule for `homelab_backup_data_t`.
+
+The policy does not enable `rsync_export_all_ro`. If it was enabled previously,
+disable it only after verifying the backup and confirming no other rsync
+workload relies on it. Check the journal and SELinux audit log for denials.
+
+On an existing installation, after configuring the mount, install the policy,
+script, and units from a trusted checkout as an administrator. Do this while no
+backup is running; restarting the policy service may stop a dependent backup.
 
 ```bash
 sudo install -d -m 0755 /etc/homelab
 sudo install -m 0755 bin/rsync-incremental-backup-system.sh /etc/homelab/
-sudo install -m 0644 systemd/homelab-backup.{service,timer} /etc/systemd/system/
+sudo install -m 0644 selinux/homelab_backup.pp /etc/homelab/
+sudo install -m 0644 systemd/homelab-backup-selinux.service \
+  systemd/homelab-backup.service systemd/homelab-backup.timer /etc/systemd/system/
 sudo systemctl daemon-reload
+sudo systemctl enable homelab-backup-selinux.service
+sudo systemctl restart homelab-backup-selinux.service
 sudo systemctl enable --now homelab-backup.timer
 ```
 
-Reinstall the script or units after changing them in the checkout. To run a
-backup immediately and inspect the schedule and logs:
+The SELinux policy source is in `selinux/homelab_backup.te` and
+`selinux/homelab_backup.fc`; rebuild the supplied `homelab_backup.pp` with the
+Fedora 45 SELinux policy development tools after changing either source file.
+Reinstall the policy, script, or units after changing them in the checkout. To
+run a backup immediately and inspect the schedule and logs:
 
 ```bash
 sudo systemctl start homelab-backup.service
@@ -253,7 +282,8 @@ across reboots. Its shared size limit is approximately 10% of the filesystem,
 up to 4 GiB, with no fixed retention period.
 
 The script copies live container files; a successful run alone does not ensure
-that a running database backup is consistent.
+that a running database backup is consistent. Podman secrets are not included
+and need a separate recovery plan.
 
 ## Ports and access
 

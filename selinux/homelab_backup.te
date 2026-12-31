@@ -1,0 +1,37 @@
+policy_module(homelab_backup, 1.0)
+
+gen_require(`
+    type init_t, initrc_t, rsync_exec_t;
+    type user_home_dir_t, user_home_t, config_home_t, container_file_t;
+    type systemd_unit_file_t, ssh_home_t, gconf_home_t, unlabeled_t, mnt_t;
+    role system_r;
+')
+
+type homelab_backup_t;
+type homelab_backup_data_t;
+files_type(homelab_backup_data_t)
+domain_type(homelab_backup_t)
+domain_entry_file(homelab_backup_t, rsync_exec_t)
+role system_r types homelab_backup_t;
+domain_transition_pattern(init_t, rsync_exec_t, homelab_backup_t)
+domain_transition_pattern(initrc_t, rsync_exec_t, homelab_backup_t)
+mls_file_read_all_levels(homelab_backup_t)
+
+allow homelab_backup_t self:capability { chown dac_override dac_read_search fowner fsetid setgid setuid };
+allow homelab_backup_t self:fifo_file rw_fifo_file_perms;
+allow homelab_backup_t { user_home_dir_t user_home_t config_home_t container_file_t systemd_unit_file_t }:dir { getattr open read search ioctl lock };
+allow homelab_backup_t { user_home_dir_t user_home_t config_home_t container_file_t systemd_unit_file_t }:file { getattr open read ioctl lock };
+allow homelab_backup_t { user_home_dir_t user_home_t config_home_t container_file_t systemd_unit_file_t }:lnk_file { getattr read };
+allow homelab_backup_t { ssh_home_t gconf_home_t }:dir getattr;
+allow homelab_backup_t { unlabeled_t mnt_t }:dir { getattr search };
+
+manage_dirs_pattern(homelab_backup_t, homelab_backup_data_t, homelab_backup_data_t)
+manage_files_pattern(homelab_backup_t, homelab_backup_data_t, homelab_backup_data_t)
+manage_lnk_files_pattern(homelab_backup_t, homelab_backup_data_t, homelab_backup_data_t)
+
+libs_use_ld_so(homelab_backup_t)
+libs_use_shared_libs(homelab_backup_t)
+miscfiles_read_localization(homelab_backup_t)
+files_read_etc_files(homelab_backup_t)
+files_search_home(homelab_backup_t)
+auth_use_nsswitch(homelab_backup_t)

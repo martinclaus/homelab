@@ -19,6 +19,7 @@ mls_file_read_all_levels(homelab_backup_t)
 
 allow homelab_backup_t self:capability { chown dac_override dac_read_search fowner fsetid setgid setuid };
 allow homelab_backup_t self:fifo_file rw_fifo_file_perms;
+allow homelab_backup_t init_t:unix_stream_socket { getattr read write ioctl };
 allow homelab_backup_t { user_home_dir_t user_home_t config_home_t container_file_t systemd_unit_file_t }:dir { getattr open read search ioctl lock };
 allow homelab_backup_t { user_home_dir_t user_home_t config_home_t container_file_t systemd_unit_file_t }:file { getattr open read ioctl lock };
 allow homelab_backup_t { user_home_dir_t user_home_t config_home_t container_file_t systemd_unit_file_t }:lnk_file { getattr read };
@@ -31,6 +32,7 @@ manage_lnk_files_pattern(homelab_backup_t, homelab_backup_data_t, homelab_backup
 
 libs_use_ld_so(homelab_backup_t)
 libs_use_shared_libs(homelab_backup_t)
+init_use_fds(homelab_backup_t)
 miscfiles_read_localization(homelab_backup_t)
 files_read_etc_files(homelab_backup_t)
 files_search_home(homelab_backup_t)

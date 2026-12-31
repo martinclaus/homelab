@@ -285,6 +285,91 @@ The script copies live container files; a successful run alone does not ensure
 that a running database backup is consistent. Podman secrets are not included
 and need a separate recovery plan.
 
+### Restore from backup
+
+1. Stop the backup timer and wait for any running backup to finish before
+   selecting a snapshot. Mount the backup drive as described above and check
+   the backup journal for the chosen run's status:
+
+   ```bash
+   sudo systemctl stop homelab-backup.timer
+   sudo systemctl status homelab-backup.service
+   sudo journalctl -u homelab-backup.service --no-pager
+   findmnt --mountpoint /var/mnt/backup
+   sudo ls -la /var/mnt/backup /var/mnt/backup/backup
+   ```
+
+   `/var/mnt/backup/data` is the latest attempt; if
+   `.rsync-rotation-lock` exists, that attempt failed and may be incomplete.
+   `/var/mnt/backup/backup/backup.1` is the previous snapshot, with larger
+   numbers representing older snapshots. Check the journal and snapshot
+   contents before choosing one: a successful copy of a live database may
+   still be inconsistent.
+
+2. Stop the affected workloads and prevent automatic restarts before
+   restoring. For the configured workloads, as the `containers` user:
+
+   ```bash
+   systemctl --user stop podman-auto-update.timer
+   systemctl --user stop nextcloud.service nextcloud-cron.service \
+     nextcloud-db.service nextcloud-redis.service nextcloud-pod.service \
+     jellyfin.service traefik.service
+   podman ps
+   ```
+
+   Confirm no container or other process is writing to the affected paths.
+   Ensure the target system has the same `containers` UID, GID, and
+   subordinate UID/GID mappings as the backup source; numeric ownership is
+   preserved and may otherwise refer to different users.
+
+3. Preview the restore before overwriting anything. Set `snapshot` to the
+   chosen directory and verify these paths exist there:
+
+   ```bash
+   snapshot=/var/mnt/backup/backup/backup.1
+   sudo ls -ld "$snapshot/apps" "$snapshot/.config/containers/systemd" \
+     "$snapshot/.config/systemd"
+   sudo rsync -aAni --numeric-ids --relative \
+     "$snapshot/./apps/" "$snapshot/./.config/containers/systemd/" \
+     "$snapshot/./.config/systemd/" /var/home/containers/
+   ```
+
+   If a directory is absent from the snapshot, omit that source from both
+   rsync commands. After reviewing the itemized preview and preserving any current
+   files you need, run the same command without `-n`:
+
+   ```bash
+   sudo rsync -aA --numeric-ids --relative \
+     "$snapshot/./apps/" "$snapshot/./.config/containers/systemd/" \
+     "$snapshot/./.config/systemd/" /var/home/containers/
+   ```
+
+   This overwrites matching files but does not delete extra destination files.
+   Restore individual paths instead if a full merge is not wanted. The backup
+   does not preserve extended attributes such as SELinux labels; on an
+   SELinux-enforcing host, check labels and let Podman apply the Quadlets'
+   `:Z` volume labels when starting containers. Investigate access denials
+   rather than recursively relabeling live container storage.
+
+4. Recreate missing Podman secrets from a secure copy of the original values
+   before starting the workloads; the backup excludes them. In particular,
+   restored database credentials must match the existing database. Do not run
+   `setup.sh` blindly to recreate secrets: it can generate different passwords
+   and overwrite restored configuration. Recover or validate the database
+   using its own backup and recovery procedure if consistency is uncertain.
+   Then, as `containers`, reload and start the services:
+
+   ```bash
+   systemctl --user daemon-reload
+   systemctl --user start nextcloud-pod.service
+   systemctl --user start nextcloud-db.service nextcloud-redis.service \
+     nextcloud.service nextcloud-cron.service jellyfin.service traefik.service
+   systemctl --user start podman-auto-update.timer
+   ```
+
+   Verify the applications and restored data, then resume scheduled backups
+   with `sudo systemctl start homelab-backup.timer`.
+
 ## Ports and access
 
 The configured firewall accepts:
